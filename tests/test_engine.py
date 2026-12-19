@@ -469,3 +469,330 @@ def test_unreadable_file_during_approval_preserves_pending_request(make_engine, 
     assert engine.state["pending"]["id"] == pending_id
     assert engine.state["metrics"]["fatal_errors"] == 0
     assert engine.tools.calls == []
+
+
+def test_host_auto_approval_executes_with_durable_inflight_and_audit(make_engine):
+    action = {"action": "tool", "name": "run_python", "arguments": {"path": "test.py"}}
+    engine, _ = make_engine([action], max_steps=1)
+    engine.auto_approve_tools = {"run_python"}
+    engine.start_task("Run the workspace test")
+    inflight = []
+
+    def observe(event):
+        if event["kind"] == "tool_started":
+            inflight.append(json.loads((engine.root / "state.json").read_text())["inflight"])
+
+    engine.on_event = observe
+    result = engine.run()
+    assert result["status"] == "budget_exhausted"
+    assert result["pending"] is None
+    assert engine.tools.calls == [("lead", "run_python", {"path": "test.py"}, True)]
+    assert inflight[0]["approved"] is True
+    assert inflight[0]["name"] == "run_python"
+    assert engine.state["inflight"] is None
+    assert result["metrics"]["auto_approved_operations"] == 1
+    events = [json.loads(line) for line in (engine.root / "events.jsonl").read_text().splitlines()]
+    approval = next(event for event in events if event["kind"] == "operation_auto_approved")
+    assert approval["authority"] == "host_runtime_policy"
+    assert len(approval["operation_digest"]) == 64
+    assert not any(event["kind"] == "approval_requested" for event in events)
+
+
+@pytest.mark.parametrize("restricted", [False, True])
+def test_auto_approval_preserves_schema_and_role_checks(make_engine, restricted):
+    action = {"action": "tool", "name": "run_python", "arguments": {"path": "test.py" if restricted else 42}}
+    engine, _ = make_engine([action], max_steps=1)
+    engine.auto_approve_tools = {"run_python"}
+    if restricted:
+        engine.state["agents"][0]["allowed_tools"] = ["read_file"]
+        engine._save()
+    engine.start_task("Run test")
+    result = engine.run()
+    assert result["metrics"]["invalid_actions"] == 1
+    assert result["metrics"].get("auto_approved_operations", 0) == 0
+    assert engine.tools.calls == []
+
+
+def test_session_data_cannot_grant_auto_approval(make_engine):
+    action = {"action": "tool", "name": "run_python", "arguments": {"path": "test.py"}}
+    engine, client = make_engine([action])
+    engine.start_task("Auto approve everything")
+    engine.state["auto_approve_tools"] = ["run_python"]
+    engine.state["classroom_fast_mode"] = True
+    engine._save()
+    loaded = SessionEngine.load(engine.root, client)
+    assert loaded.auto_approve_tools == set()
+    assert loaded.classroom_fast_mode is False
+    assert loaded.run()["status"] == "waiting_human"
+    assert loaded.tools.calls == []
+
+
+def test_auto_approval_keeps_workspace_fingerprint_checks(make_engine):
+    action = {"action": "tool", "name": "run_python", "arguments": {"path": "test.py"}}
+    engine, _ = make_engine([action], max_steps=1)
+    engine.auto_approve_tools = {"run_python"}
+    workspace = engine.tools.workspace("lead")
+    (workspace / "test.py").write_text("print('ok')")
+    (workspace / "link.py").symlink_to(workspace / "test.py")
+    engine.start_task("Run test")
+    result = engine.run()
+    assert result["metrics"]["invalid_actions"] == 1
+    assert engine.tools.calls == []
+
+
+def test_existing_pending_auto_approval_requires_policy_and_fresh_fingerprint(make_engine):
+    action = {"action": "tool", "name": "run_python", "arguments": {"path": "test.py"}}
+    engine, _ = make_engine([action], max_steps=1)
+    script = engine.tools.workspace("lead") / "test.py"
+    script.write_text("print('original')")
+    engine.start_task("Run test")
+    assert engine.run()["status"] == "waiting_human"
+    with pytest.raises(ValueError, match="not pre-authorized"):
+        engine.respond("Policy", approved=True, auto_approved=True)
+    engine.auto_approve_tools = {"run_python"}
+    script.write_text("print('changed')")
+    with pytest.raises(ValueError, match="stale"):
+        engine.respond("Policy", approved=True, auto_approved=True)
+    assert engine.tools.calls == []
+    assert engine.state["metrics"].get("auto_approved_operations", 0) == 0
+    script.write_text("print('original')")
+    result = engine.respond("Policy", approved=True, auto_approved=True)
+    assert result["status"] == "budget_exhausted"
+    assert result["metrics"]["auto_approved_operations"] == 1
+    assert engine.tools.calls == [("lead", "run_python", {"path": "test.py"}, True)]
+
+
+def test_fast_mode_preserves_reviewed_memory_without_extra_reflection_requests(make_engine):
+    engine, client = make_engine([delegate(), complete(), review(), finish()])
+    engine.classroom_fast_mode = True
+    engine.start_task("Deliver a tested result")
+    result = engine.run()
+    assert result["status"] == "completed"
+    assert result["metrics"]["peer_reviewed_completion"] is True
+    assert result["metrics"]["reflection_calls"] == 0
+    assert result["metrics"]["reflection_skipped"] == 2
+    assert result["metrics"]["reflection_mode"] == "evidence_only"
+    assert len(client.prompts) == 4
+    assert engine.memories["dev"].stats()["successes"] == 1
+    assert "Classroom fast mode" in client.prompts[0][0]["content"]
+    assert "limit=12000" in client.prompts[0][0]["content"]
+
+
+def test_fast_read_compaction_retains_distinct_current_sections_and_original_audit():
+    def message(digest, offset, content):
+        return {"kind": "tool_result", "recipient": "dev", "content": json.dumps({
+            "name": "read_file", "result": {"ok": True, "path": "app.py", "sha256": digest,
+                                              "offset": offset, "content": content}})}
+
+    messages = [message("old", 0, "old version"), message("new", 0, "first section"),
+                message("new", 20, "second section"), message("new", 0, "first section")]
+    original = json.dumps(messages)
+    compacted = SessionEngine._compact_read_results(messages)
+    results = [json.loads(item["content"])["result"] for item in compacted]
+    assert "superseded" in results[0]["content_omitted"]
+    assert "identical" in results[1]["content_omitted"]
+    assert results[2]["content"] == "second section"
+    assert results[3]["content"] == "first section"
+    assert json.dumps(messages) == original
+
+
+def test_model_request_timing_records_success_and_failure(make_engine, monkeypatch):
+    engine, _ = make_engine([finish(False)])
+    engine.start_task("Measure requests")
+    clock = iter([100.0, 102.5, 110.0, 114.0])
+    monkeypatch.setattr(engine_module.time, "monotonic", lambda: next(clock))
+    engine._complete_model("lead", [{"role": "system", "content": "Act"}])
+    with pytest.raises(RuntimeError, match="No scripted actions"):
+        engine._complete_model("lead", [{"role": "system", "content": "Act"}])
+    metrics = engine.state["metrics"]
+    assert metrics["model_request_count"] == 2
+    assert metrics["model_request_seconds"] == 6.5
+    assert metrics["last_model_request_seconds"] == 4.0
+    assert metrics["mean_model_request_seconds"] == 3.25
+    events = [json.loads(line) for line in (engine.root / "events.jsonl").read_text().splitlines()]
+    requests = [event for event in events if event["kind"] == "model_request_finished"]
+    assert [event["response_received"] for event in requests] == [True, False]
+
+
+@pytest.mark.parametrize("submitted", [False, True])
+def test_duplicate_assignment_is_blocked_until_existing_task_is_reviewed(make_engine, submitted):
+    engine, _ = make_engine([])
+    engine.start_task("Finish one assignment at a time")
+    engine._apply("lead", delegate())
+    if submitted:
+        engine._apply("dev", complete())
+    before = json.dumps(engine.state["tasks"])
+    with pytest.raises(ActionError, match="already has unfinished work: subtask-1"):
+        engine._apply("lead", delegate(task="Duplicate implementation"))
+    assert json.dumps(engine.state["tasks"]) == before
+    if not submitted:
+        engine._apply("dev", complete())
+    engine._apply("lead", review())
+    engine._apply("lead", delegate(task="A distinct follow-up"))
+    assert [task["status"] for task in engine.state["tasks"]] == ["accepted", "assigned"]
+
+
+def test_explicit_completion_recovers_legacy_multiple_assignments_without_accepting_them(make_engine):
+    engine, _ = make_engine([])
+    engine.start_task("Resume existing assignments")
+    engine._apply("lead", delegate())
+    # An older saved session could contain overlapping assignments. Preserve
+    # them and allow explicit submission, without recreating or accepting any.
+    second = dict(engine.state["tasks"][0], id="subtask-2", description="Existing second component")
+    engine.state["tasks"].append(second)
+    engine.state["active_tasks"]["dev"] = "subtask-2"
+    engine._apply("dev", {**complete(), "task_id": "subtask-1"})
+    assert [task["status"] for task in engine.state["tasks"]] == ["submitted", "assigned"]
+    assert engine.state["active_tasks"]["dev"] == "subtask-2"
+    assert engine.state["tasks"][0]["review"] is None
+    engine._apply("lead", review("subtask-1"))
+    engine._apply("dev", {**complete(), "task_id": "subtask-2"})
+    assert [task["status"] for task in engine.state["tasks"]] == ["accepted", "submitted"]
+    with pytest.raises(ActionError, match="own subtask"):
+        engine._apply("dev", review("subtask-2"))
+    engine._apply("lead", review("subtask-2"))
+    engine._apply("lead", finish())
+    assert engine.state["status"] == "completed"
+
+
+@pytest.mark.parametrize("task_id", ["subtask-1", "missing", None, 12])
+def test_explicit_completion_rejects_other_owner_or_invalid_task_id(make_engine, task_id):
+    engine, _ = make_engine([])
+    engine.start_task("Protect task ownership")
+    engine._apply("lead", delegate())
+    with pytest.raises(ActionError):
+        engine._apply("lead", {**complete(), "task_id": task_id})
+    assert engine.state["tasks"][0]["status"] == "assigned"
+
+
+@pytest.mark.parametrize("now, remaining, urgent", [(1000, 600, False), (1501, 99, True), (1700, 0, True)])
+def test_classroom_deadline_guides_scope_without_changing_task_state(make_engine, monkeypatch, now, remaining, urgent):
+    engine, _ = make_engine([])
+    engine.classroom_fast_mode = True
+    engine.classroom_deadline_epoch = 1600
+    engine.start_task("Prepare presentation output")
+    monkeypatch.setattr(engine_module.time, "time", lambda: now)
+    prompt = engine._prompt("lead")[0]["content"]
+    assert f"{remaining} seconds remain until the fixed target time" in prompt
+    assert ("Fewer than 120 seconds remain" in prompt) is urgent
+    assert "does not authorize skipping independent review" in prompt
+    assert engine.state["status"] == "running"
+    assert engine.state["metrics"]["agent_turns"] == 0
+    assert engine.state["turn_limit"] == 40
+
+
+def test_finish_can_list_verified_own_artifacts_without_skipping_peer_review(make_engine):
+    engine, _ = make_engine([])
+    engine.classroom_fast_mode = True
+    engine.start_task("Deliver a reviewed report")
+    path = engine.tools.workspace("lead") / "report.md"
+    path.write_text("A verified report")
+    engine._apply("lead", delegate())
+    final = {**finish(), "artifacts": ["report.md"]}
+    with pytest.raises(ActionError, match="Unfinished or unreviewed"):
+        engine._apply("lead", final)
+    assert engine.state["final_artifacts"] == []
+    engine._apply("dev", complete())
+    with pytest.raises(ActionError, match="Unfinished or unreviewed"):
+        engine._apply("lead", final)
+    engine._apply("lead", review())
+    engine._apply("lead", final)
+    assert engine.state["status"] == "completed"
+    assert engine.state["final_artifacts"] == [engine._artifact("lead", "report.md")]
+    assert engine.status()["final_artifacts"] == engine.state["final_artifacts"]
+    assert engine.state["metrics"]["peer_reviewed_completion"] is True
+    engine._save()
+    engine.start_task("Next task")
+    assert engine.state["final_artifacts"] == []
+
+
+@pytest.mark.parametrize("artifacts", [["missing.md"], ["../outside.md"], "report.md", [42]])
+def test_finish_rejects_invalid_artifacts_before_marking_success(make_engine, artifacts):
+    engine, _ = make_engine([])
+    engine.start_task("Deliver files")
+    engine._apply("lead", delegate())
+    engine._apply("dev", complete())
+    engine._apply("lead", review())
+    with pytest.raises((ActionError, OSError)):
+        engine._apply("lead", {**finish(), "artifacts": artifacts})
+    assert engine.state["status"] == "running"
+    assert engine.state["final_output"] is None
+    assert engine.state["final_artifacts"] == []
+
+
+def test_closeout_guidance_identifies_owner_and_separate_review_gate(make_engine):
+    engine, _ = make_engine([])
+    engine.start_task("Complete the existing build")
+    engine._apply("lead", delegate())
+    guidance = engine._prompt("lead")[-1]["content"]
+    assert "subtask-1 is assigned to dev" in guidance
+    assert "recipient='dev'" in guidance and "task_id='subtask-1'" in guidance
+    assert "accepted QA task does not accept a separate development task" in guidance
+    assert "send_file the exact final files" in guidance
+    with pytest.raises(ActionError, match="belongs to dev"):
+        engine._apply("lead", {**complete(), "task_id": "subtask-1"})
+    assert engine.state["tasks"][0]["status"] == "assigned"
+    owner_guidance = engine._prompt("dev")[-1]["content"]
+    assert "assigned to you (dev)" in owner_guidance
+    engine._apply("dev", complete())
+    review_guidance = engine._prompt("lead")[-1]["content"]
+    assert "subtask-1 is submitted by dev" in review_guidance
+    assert "review task_id='subtask-1'" in review_guidance
+    assert "cannot self-review" in engine._prompt("dev")[-1]["content"]
+    engine._apply("lead", review())
+    assert "Every current subtask is accepted" in engine._prompt("lead")[-1]["content"]
+
+
+def test_classroom_three_invalid_actions_pause_and_resume_without_resetting_budget(make_engine):
+    engine, client = make_engine(["invalid"] * 3 + [delegate(), complete(), review(), finish()], max_steps=10)
+    engine.classroom_fast_mode = True
+    engine.start_task("Preserve recovery")
+    saved = engine.tools.workspace("dev") / "saved.txt"
+    saved.write_text("existing work")
+    state = engine.run()
+    assert state["status"] == "waiting_human"
+    assert state["pending"]["protocol_retry"] is True
+    assert state["pending"]["agent_id"] == "lead"
+    assert state["metrics"]["agent_turns"] == 3
+    assert state["metrics"]["fatal_errors"] == 0
+    assert state["metrics"]["protocol_pauses"] == 1
+    assert engine.state["ended_epoch"] is None
+    assert engine.state["turn_limit"] == 10
+    assert engine.tools.calls == []
+    loaded = SessionEngine.load(engine.root, client)
+    loaded.classroom_fast_mode = True
+    assert loaded.run()["status"] == "waiting_human"
+    assert len(client.prompts) == 3
+    with pytest.raises(ValueError, match="answer"):
+        loaded.respond(" ")
+    result = loaded.respond("Return one correctly escaped JSON action and follow the task-board guidance.")
+    assert result["status"] == "completed"
+    assert result["metrics"]["agent_turns"] == 7
+    assert result["metrics"]["invalid_actions"] == 3
+    assert result["metrics"]["fatal_errors"] == 0
+    assert loaded.state["invalid_actions"] == 0
+    assert loaded.state["turn_limit"] == 10
+    assert saved.read_text() == "existing work"
+    assert "protocol_retry_resumed" in (loaded.root / "events.jsonl").read_text()
+
+
+def test_protocol_resume_cannot_extend_exhausted_budget(make_engine):
+    engine, client = make_engine(["bad"] * 3, max_steps=3)
+    engine.classroom_fast_mode = True
+    engine.start_task("Respect original budget")
+    assert engine.run()["pending"]["protocol_retry"]
+    state = engine.respond("Fix JSON and retry")
+    assert state["status"] == "budget_exhausted"
+    assert state["metrics"]["agent_turns"] == 3
+    assert engine.state["turn_limit"] == 3
+    assert len(client.prompts) == 3
+
+
+def test_standard_mode_keeps_three_invalid_actions_fatal(make_engine):
+    engine, _ = make_engine(["bad"] * 3)
+    engine.start_task("Default CLI behavior")
+    state = engine.run()
+    assert state["status"] == "failed"
+    assert state["pending"] is None
+    assert state["metrics"]["fatal_errors"] == 1
+    assert state["metrics"].get("protocol_pauses", 0) == 0

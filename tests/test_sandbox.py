@@ -30,6 +30,84 @@ def test_python_can_read_write_own_workspace(sandbox):
     assert (sandbox.workspace / "answer.txt").read_text() == "42"
 
 
+def test_nested_script_imports_siblings_and_workspace_modules_without_chdir(sandbox):
+    nested = sandbox.workspace / "inbox" / "agent_1"
+    nested.mkdir(parents=True)
+    (nested / "lending.py").write_text("ANSWER = 42\n", encoding="utf-8")
+    (sandbox.workspace / "workspace_helper.py").write_text("LABEL = 'root helper'\n", encoding="utf-8")
+    # Siblings take precedence, just as for `python inbox/agent_1/test_lending.py`.
+    (sandbox.workspace / "lending.py").write_text("ANSWER = 'wrong copy'\n", encoding="utf-8")
+    (nested / "test_lending.py").write_text("""import json
+from pathlib import Path
+import lending
+import workspace_helper
+assert lending.ANSWER == 42
+assert workspace_helper.LABEL == 'root helper'
+assert Path.cwd() == Path(__file__).resolve().parents[2]
+Path('nested-result.txt').write_text(str(lending.ANSWER))
+print(json.dumps({'answer': lending.ANSWER, 'helper': workspace_helper.LABEL}))
+""", encoding="utf-8")
+
+    result = sandbox.run_python("inbox/agent_1/test_lending.py")
+
+    assert result["ok"], result
+    assert json.loads(result["stdout"]) == {"answer": 42, "helper": "root helper"}
+    assert (sandbox.workspace / "nested-result.txt").read_text() == "42"
+    assert not (nested / "nested-result.txt").exists()
+
+
+def test_sqlite_workspace_database_persists_with_wal(sandbox):
+    result = run_script(sandbox, """import sqlite3
+from pathlib import Path
+Path('nested').mkdir()
+path = str(Path('nested/bookings.db').resolve())
+with sqlite3.connect(path) as db:
+    assert db.execute('PRAGMA journal_mode=WAL').fetchone()[0] == 'wal'
+    db.execute('CREATE TABLE bookings (title TEXT)')
+    db.execute('INSERT INTO bookings VALUES (?)', ('Team meeting',))
+db.close()
+with sqlite3.connect(path) as reopened:
+    assert reopened.execute('SELECT title FROM bookings').fetchall() == [('Team meeting',)]
+reopened.close()
+print('sqlite-persisted')
+""")
+    assert result["ok"], result
+    assert "sqlite-persisted" in result["stdout"]
+    assert (sandbox.workspace / "nested" / "bookings.db").is_file()
+
+
+def test_sqlite_metadata_access_does_not_expose_parent_or_sibling(sandbox, tmp_path):
+    import sqlite3
+    outside = tmp_path / "private.db"
+    with sqlite3.connect(outside) as db:
+        db.execute("CREATE TABLE secrets (value TEXT)")
+        db.execute("INSERT INTO secrets VALUES ('private-peer-data')")
+    source = f"""import sqlite3
+from pathlib import Path
+# Metadata for the exact ancestor is available for path resolution only.
+assert Path({str(tmp_path)!r}).stat().st_mode
+try:
+    list(Path({str(tmp_path)!r}).iterdir())
+except PermissionError:
+    print('parent-listing-blocked')
+else:
+    raise RuntimeError('ancestor directory contents leaked')
+for path in ({str(outside)!r}, {str(tmp_path / 'outside-created.db')!r}):
+    try:
+        db = sqlite3.connect(path)
+    except sqlite3.OperationalError:
+        print('outside-database-blocked')
+    else:
+        db.close()
+        raise RuntimeError('outside database access permitted')
+"""
+    result = run_script(sandbox, source)
+    assert result["ok"], result
+    assert "parent-listing-blocked" in result["stdout"]
+    assert result["stdout"].count("outside-database-blocked") == 2
+    assert not (tmp_path / "outside-created.db").exists()
+
+
 def test_other_workspace_host_secret_and_environment_are_denied(sandbox, tmp_path, monkeypatch):
     outside = tmp_path / "other-agent" / "secret.txt"
     outside.parent.mkdir()

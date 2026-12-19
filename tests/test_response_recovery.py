@@ -90,6 +90,18 @@ def test_unterminated_object_is_not_repaired():
         _json_object('{"action":"tool","name":"list_files","arguments":{}')
 
 
+def test_code_write_with_literal_newline_has_specific_error_not_repair():
+    value = '{"action":"tool","name":"write_file","arguments":{"path":"app.py","content":"import os\nprint(42)"}}'
+    with pytest.raises(ActionError) as caught:
+        _json_object(value)
+    message = str(caught.value)
+    assert "line 1, column" in message
+    assert "Invalid control character" in message
+    assert r"Escape newlines as \n" in message
+    assert "one short write_file chunk" in message
+    assert "import os" not in message
+
+
 def test_text_without_any_object_is_rejected():
     with pytest.raises(ActionError, match="Invalid JSON response"):
         _json_object("I will now list the files in the workspace.")
