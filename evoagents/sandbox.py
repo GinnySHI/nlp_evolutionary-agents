@@ -48,6 +48,10 @@ if sys.platform != 'darwin':
 script = sys.argv[1]
 sys.argv = [script]
 sys.path.insert(0, os.getcwd())
+# The host validated this script within the workspace before launching.
+# Match normal Python script imports, including transferred sibling modules,
+# while keeping relative file writes anchored to the workspace working dir.
+sys.path.insert(0, os.path.dirname(os.path.abspath(script)))
 runpy.run_path(script, run_name='__main__')
 """
 
@@ -186,6 +190,15 @@ class Sandbox:
             '(allow file-read* file-write* (literal "/dev/null"))',
             '(allow file-read* (literal "/dev/urandom") (literal "/dev/random"))',
         ]
+        # SQLite canonicalizes an on-disk database path by inspecting each
+        # ancestor. Ordinary open() works without these checks, which otherwise
+        # makes SQLite fail with "unable to open database file" inside an
+        # otherwise writable workspace. Exact metadata-only rules permit path
+        # resolution, never directory listings or access to sibling contents.
+        lines.extend(
+            f"(allow file-read-metadata (literal {literal(parent)}))"
+            for parent in self.workspace.parents
+        )
         # No network*, mach-lookup or process-fork allowance. The absence of
         # process-fork prevents detached descendants surviving wall timeout.
         return "\n".join(lines)

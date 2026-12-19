@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evolutionary Agents · Live Run</title>
+  <style>
+    :root { color-scheme: light; --ink:#182b38; --muted:#61717b; --paper:#f4f3ee; --white:#fff; --line:#dbe0df; --accent:#c8562c; --soft:#fff0e8; --green:#197455; --red:#ae3340; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang HK","Noto Sans CJK SC",sans-serif; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); }
+    button,input,select,textarea { font:inherit; }
+    button { cursor:pointer; border:1px solid var(--line); border-radius:7px; padding:10px 15px; color:var(--ink); background:white; font-weight:600; }
+    button:hover:not(:disabled) { border-color:var(--ink); }
+    button:disabled { opacity:.44; cursor:not-allowed; }
+    button.primary { background:var(--ink); color:white; border-color:var(--ink); }
+    button.approve { background:var(--green); color:white; border-color:var(--green); }
+    button.danger { color:var(--red); }
+    button.small { padding:6px 10px; font-size:12px; }
+    input,select,textarea { width:100%; border:1px solid #c8d0d1; border-radius:6px; background:white; color:var(--ink); padding:10px 12px; }
+    textarea { resize:vertical; min-height:165px; line-height:1.6; }
+    button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible { outline:3px solid #e7a17f; outline-offset:2px; }
+    a { color:var(--ink); }
+    [hidden] { display:none!important; }
+    body.viewer .setup,body.viewer .run-controls,body.viewer #pending,body.viewer #exportRun { display:none!important; }
+    .shell { max-width:1500px; margin:auto; padding:0 36px 36px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:25px 0 20px; border-bottom:1px solid var(--line); }
+    .brand { display:flex; align-items:center; gap:14px; }
+    .mark { display:grid; grid-template-columns:repeat(2,7px); gap:4px; padding:14px; border:1px solid var(--ink); border-radius:50%; }
+    .mark i { width:7px; height:7px; background:var(--ink); border-radius:50%; }
+    .mark i:last-child { background:var(--accent); }
+    h1 { font-size:21px; margin:0; letter-spacing:-.5px; }
+    .eyebrow { font-size:10px; letter-spacing:2px; text-transform:uppercase; font-weight:700; color:var(--muted); margin-bottom:5px; }
+    .header-actions { display:flex; align-items:center; gap:12px; }
+    .model { color:var(--muted); font-size:12px; max-width:320px; }
+    .rehearsal { color:#8d3b0d; background:#ffdfb5; padding:8px 12px; font-size:12px; font-weight:700; }
+    .notice { padding:13px 16px; margin:16px 0; border-left:3px solid var(--accent); background:var(--soft); font-size:13px; line-height:1.6; }
+    .notice.error { border-color:var(--red); background:#fff0f0; color:var(--red); }
+    .connection { margin:10px 0 0; font-size:12px; color:var(--red); }
+    .setup { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(270px,1fr); gap:35px; padding:25px 0 27px; border-bottom:1px solid var(--line); }
+    .section-heading { display:flex; justify-content:space-between; align-items:center; gap:15px; margin-bottom:11px; }
+    h2 { margin:0; font-size:17px; font-weight:650; }
+    .number { font-size:11px; color:var(--accent); margin-right:8px; }
+    .hint { color:var(--muted); font-size:12px; line-height:1.7; margin:9px 0 0; }
+    .file-label { cursor:pointer; font-size:12px; border-bottom:1px solid var(--muted); padding-bottom:2px; color:var(--muted); white-space:nowrap; }
+    .file-label input { display:none; }
+    .input-files { margin-top:11px; display:flex; flex-wrap:wrap; gap:7px; }
+    .input-file { display:inline-flex; align-items:center; gap:8px; background:white; border:1px solid var(--line); padding:5px 8px; border-radius:5px; font-size:11px; }
+    .input-file button { border:0; padding:0 2px; background:transparent; font-size:13px; }
+    .control-row { display:flex; align-items:center; gap:10px; margin-top:12px; }
+    .control-row select { flex:1; }
+    label.field { display:block; margin-bottom:7px; font-size:12px; font-weight:600; }
+    details { margin-top:16px; }
+    details summary { cursor:pointer; color:var(--muted); font-size:13px; }
+    details textarea { margin-top:10px; min-height:120px; font-family:ui-monospace,monospace; font-size:12px; }
+    details .file-label { display:inline-block; margin-top:11px; }
+    .setup-actions { display:flex; gap:10px; align-items:center; margin-top:17px; flex-wrap:wrap; }
+    .check { display:flex; gap:7px; align-items:center; color:var(--muted); font-size:12px; }
+    .check input { width:auto; accent-color:var(--accent); }
+    .run-options { margin-top:16px; padding-top:13px; border-top:1px solid var(--line); }
+    .option-checks { display:flex; flex-wrap:wrap; gap:12px 18px; }
+    .run-options .check { color:var(--ink); }
+    .execution-info { display:flex; flex-wrap:wrap; gap:7px 18px; color:var(--muted); font-size:12px; line-height:1.6; margin:-9px 0 21px; }
+    .execution-info .enabled { color:var(--green); }
+    .readiness { display:flex; align-items:center; gap:17px; flex-wrap:wrap; font-size:12px; margin-top:15px; color:var(--muted); }
+    .ready-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; background:#a7b1b5; }
+    .ready-dot.ok { background:var(--green); }
+    .ready-dot.bad { background:var(--red); }
+    .run-header { padding:25px 0 19px; display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+    .run-title { font-size:25px; line-height:1.2; letter-spacing:-.6px; margin:5px 0 7px; }
+    .run-id { color:var(--muted); font-size:11px; font-family:ui-monospace,monospace; }
+    .run-controls { display:flex; align-items:center; gap:8px; padding-top:10px; }
+    .run-controls select { width:135px; font-size:12px; }
+    .metrics { display:flex; align-items:stretch; gap:28px; margin-bottom:21px; border-bottom:2px solid var(--ink); padding-bottom:18px; }
+    .metric { min-width:100px; }
+    .metric:first-child { flex:1; }
+    .metric-label { font-size:10px; letter-spacing:1.4px; color:var(--muted); text-transform:uppercase; margin-bottom:7px; }
+    .metric-value { font-size:25px; line-height:1.1; font-weight:650; font-variant-numeric:tabular-nums; }
+    .status-value { display:flex; align-items:center; gap:9px; font-size:22px; }
+    .status-light { display:inline-block; width:10px; height:10px; background:#9aa7ac; border-radius:50%; flex:0 0 auto; }
+    .status-light.running { background:var(--accent); animation:pulse 1.5s infinite; }
+    .status-light.completed { background:var(--green); }
+    .status-light.failed { background:var(--red); }
+    .status-light.waiting_human,.status-light.budget_exhausted { background:#d49324; }
+    @keyframes pulse { 50% { opacity:.35; } }
+    .pending { border-left:4px solid #d49324; background:#fff9e9; padding:19px 22px; margin-bottom:25px; }
+    .pending h3 { font-size:17px; margin:0 0 9px; }
+    .pending pre { max-height:260px; overflow:auto; background:#fffdf7; padding:12px; font-size:12px; line-height:1.55; border:1px solid #eadfbd; }
+    .pending-question { white-space:pre-wrap; line-height:1.6; font-size:14px; }
+    .pending textarea { min-height:65px; margin-top:13px; background:#fffdf7; }
+    .pending-actions { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+    .workspace { display:grid; grid-template-columns:minmax(0,1fr) 280px; gap:30px; }
+    .result-heading { display:flex; justify-content:space-between; align-items:center; padding:0 0 13px; gap:15px; }
+    .result-heading h2 { font-size:19px; }
+    .result-note { color:var(--muted); font-size:12px; }
+    .summary { white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.75; background:white; border:1px solid var(--line); padding:19px 22px; max-height:340px; overflow:auto; margin-bottom:16px; }
+    .empty { padding:55px 20px; text-align:center; color:var(--muted); font-size:14px; border:1px dashed #bcc8cb; line-height:1.8; }
+    .preview-bar { display:flex; justify-content:space-between; align-items:center; gap:10px; border:1px solid var(--line); background:white; padding:9px 13px; }
+    .preview-name { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:ui-monospace,monospace; }
+    .preview-bar a { font-size:12px; white-space:nowrap; }
+    iframe { width:100%; min-height:520px; height:60vh; max-height:920px; border:1px solid var(--line); border-top:0; background:white; display:block; }
+    .artifacts-title { display:flex; align-items:center; justify-content:space-between; margin:0 0 12px; }
+    .artifacts-title h3,.team h3 { font-size:13px; margin:0; }
+    .count { color:var(--muted); font-size:11px; }
+    .artifact { padding:11px 0; border-top:1px solid var(--line); }
+    .artifact button { border:0; padding:0; background:transparent; text-align:left; font-size:13px; font-weight:550; overflow-wrap:anywhere; line-height:1.5; }
+    .artifact.selected button { color:var(--accent); }
+    .artifact-meta { color:var(--muted); font-size:10px; display:flex; justify-content:space-between; gap:5px; margin-top:4px; }
+    .artifact-meta a { color:var(--muted); }
+    .team { margin-top:28px; padding-top:17px; border-top:1px solid var(--line); }
+    .agent { display:flex; align-items:center; gap:9px; font-size:12px; margin-top:13px; }
+    .agent-initial { width:26px; height:26px; display:grid; place-items:center; border:1px solid #b6c1c5; border-radius:50%; font-size:10px; }
+    .task-list { margin-top:26px; border-top:1px solid var(--line); padding-top:17px; }
+    .task-list h3 { font-size:13px; margin:0 0 5px; }
+    .subtask { padding:10px 0; font-size:12px; line-height:1.6; border-bottom:1px solid var(--line); }
+    .subtask-status { font-size:10px; color:var(--muted); display:block; }
+    .subtask-status.accepted { color:var(--green); }
+    .subtask-status.failed { color:var(--red); }
+    .activity { margin-top:30px; padding-top:20px; border-top:1px solid var(--line); }
+    .activity summary { font-size:14px; color:var(--ink); }
+    .event-list { max-height:300px; overflow:auto; margin-top:12px; }
+    .event { display:grid; grid-template-columns:70px 100px 1fr; gap:12px; border-bottom:1px solid var(--line); padding:10px 0; font-size:11px; line-height:1.6; }
+    .event-time,.event-who { color:var(--muted); }
+    .event-body { white-space:pre-wrap; overflow-wrap:anywhere; }
+    footer { margin-top:25px; display:flex; justify-content:space-between; gap:20px; font-size:11px; color:var(--muted); }
+    body.present .setup,body.present .activity,body.present .run-controls,body.present footer,body.present .readiness,body.present .task-list,body.present .team { display:none; }
+    body.present .shell { max-width:none; padding:0 35px 25px; }
+    body.present header { padding:16px 0; }
+    body.present .run-header { padding-top:20px; }
+    body.present .workspace { grid-template-columns:minmax(0,1fr) 240px; }
+    body.present iframe { height:64vh; min-height:450px; }
+    body.present .summary { font-size:17px; max-height:43vh; }
+    body.present .metrics { gap:38px; }
+    @media(max-width:850px) { .shell { padding:0 19px 25px; } .setup { grid-template-columns:1fr; gap:22px; } .workspace,body.present .workspace { grid-template-columns:1fr; } .metrics { gap:17px; flex-wrap:wrap; } .metric { min-width:80px; } .metric:first-child { flex:1 1 100%; } header { align-items:flex-start; } .model { display:none; } .header-actions { flex-wrap:wrap; justify-content:flex-end; } .run-header { flex-direction:column; gap:4px; } .run-controls { flex-wrap:wrap; } aside { order:2; } iframe { min-height:400px; } .event { grid-template-columns:55px 70px 1fr; gap:7px; } }
+    @media(prefers-reduced-motion:reduce) { .status-light.running { animation:none; } }
+  </style>
+</head>
+<body>
+<main class="shell">
+  <header>
+    <div class="brand"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div><div class="eyebrow">Evolutionary Multi-Agent System</div><h1>Live Run &amp; Results</h1></div></div>
+    <div class="header-actions"><span id="rehearsal" class="rehearsal" hidden>REHEARSAL · 模拟演练</span><span class="model" id="model">正在连接本地运行器…</span><button id="presentationButton">展示模式 ↗</button></div>
+  </header>
+  <div id="connection" class="connection" role="status" hidden></div>
+  <div id="error" class="notice error" role="alert" hidden></div>
+  <div id="rehearsalNotice" class="notice" hidden>当前为演练模式。输出来自预设演练流程，不是课堂真实测试结果。正式测试请通过实时模式重新启动。</div>
+  <section class="setup" aria-label="Task setup">
+    <div>
+      <div class="section-heading"><h2><span class="number">01</span>粘贴课堂测试任务</h2><label class="file-label">导入任务文件<input id="taskFile" type="file" accept=".md,.txt,.json,text/plain,text/markdown,application/json"></label></div>
+      <textarea id="taskInput" placeholder="收到老师的任务链接后，打开内容并将任务原文粘贴到这里。附带数据也可一起粘贴。" spellcheck="false" aria-label="测试任务原文"></textarea>
+      <p class="hint">按原文保留任务、输入数据与成功标准。任务链接需要登录时，请在浏览器打开后复制正文。</p>
+      <details><summary>附带独立数据文件？导入到各成员工作区</summary><label class="file-label">选择文本数据文件<input id="dataFiles" type="file" multiple accept=".txt,.md,.json,.csv,.tsv,.py,.html,.css,.js,.yaml,.yml,.xml"></label><p class="hint">每份文件会明确复制到所有角色的 inputs 目录。最多 30 份，每份 512 KiB；不支持 ZIP、PDF 或二进制文件。</p><div id="inputFiles" class="input-files"></div></details>
+    </div>
+    <div>
+      <div class="section-heading"><h2><span class="number">02</span>选择协作团队</h2></div>
+      <label class="field" for="scenario">场景 / Scenario</label>
+      <select id="scenario"><option value="software">Software engineering · 软件开发</option><option value="newsroom">Newsroom · 新闻编辑</option><option value="fund">Securities fund · 基金团队</option><option value="custom">Custom · 使用下方角色说明</option></select>
+      <details id="rolesDetails"><summary>老师提供了角色说明？在此粘贴或导入</summary><textarea id="rolesInput" placeholder="## Coordinator&#10;角色职责原文…&#10;&#10;## Writer&#10;角色职责原文…&#10;&#10;## Reviewer&#10;角色职责原文…" spellcheck="false" aria-label="角色初始化说明"></textarea><p class="hint">Markdown 使用每个角色一个二级标题（## Role name），首个角色为协调者；也可导入含 id、name、role 的 JSON 数组。</p><label class="file-label">导入角色文件<input id="rolesFile" type="file" accept=".md,.txt,.json,text/plain,text/markdown,application/json"></label></details>
+      <div class="control-row"><select id="runSelect" aria-label="已保存的运行"><option value="">选择已保存的运行…</option></select><button id="loadButton" class="small">查看</button></div>
+      <div class="setup-actions"><button id="startButton" class="primary">启动任务 →</button><label class="check"><input id="continueRun" type="checkbox">在当前会话继续下一任务</label></div>
+      <div class="run-options"><div class="option-checks"><label class="check"><input id="fastMode" type="checkbox" checked disabled>快速模式</label><label class="check"><input id="autoApprove" type="checkbox" disabled>自动批准工作区操作</label></div><p class="hint" id="optionsHint">快速模式减少模型思考和重复步骤；自动批准测试、文件删除与本地提交，保留工作区和沙箱限制。设置会保存在本机。</p></div>
+      <div class="readiness"><span><i id="apiDot" class="ready-dot"></i><span id="apiReady">API 配置待检查</span></span><span><i id="sandboxDot" class="ready-dot"></i><span id="sandboxReady">沙箱待检查</span></span></div>
+    </div>
+  </section>
+  <section aria-label="Run results">
+    <div class="run-header"><div><div class="eyebrow">In-class Test</div><h2 id="runTitle" class="run-title">准备接收任务</h2><div id="runId" class="run-id">运行记录和实际产物会保存在本机</div></div><div class="run-controls"><select id="extraSteps" aria-label="追加回合"><option value="20">追加 20 回合</option><option value="40">追加 40 回合</option><option value="60">追加 60 回合</option></select><button id="resumeButton">继续运行</button><button id="pauseButton">暂停</button></div></div>
+    <div class="metrics" aria-live="polite"><div class="metric"><div class="metric-label">Status</div><div class="metric-value status-value"><span id="statusLight" class="status-light"></span><span id="statusText">Ready</span></div></div><div class="metric"><div class="metric-label">Elapsed</div><div id="elapsed" class="metric-value">00:00</div></div><div class="metric"><div class="metric-label">Agent turns</div><div id="turns" class="metric-value">—</div></div><div class="metric"><div class="metric-label">Peer accepted</div><div id="accepted" class="metric-value">—</div></div></div>
+    <div id="executionInfo" class="execution-info" aria-live="polite"><span>运行模式待确认</span></div>
+    <section id="pending" class="pending" hidden aria-label="需要你的输入"><h3 id="pendingTitle">需要你的输入</h3><div id="pendingQuestion" class="pending-question"></div><pre id="pendingOperation" hidden></pre><details id="pendingPreview" hidden><summary>查看待批准文件内容</summary><pre id="pendingPreviewText"></pre></details><textarea id="answerInput" placeholder="输入澄清、纠正意见或审批说明…" aria-label="回复智能体"></textarea><div class="pending-actions"><button id="answerButton" class="primary">发送回答并继续</button><button id="approveButton" class="approve">批准该次操作</button><button id="denyButton" class="danger">拒绝该次操作</button></div><p class="hint" id="pendingHint">每次审批只对应这里展示的操作；不会自动批准之后的请求。</p></section>
+    <div class="workspace">
+      <div>
+        <div class="result-heading"><h2>Output &amp; Evidence</h2><span id="resultNote" class="result-note">等待真实输出</span><a id="demoLink" class="result-note" target="_blank" rel="noopener" hidden>打开实际应用 ↗</a><a id="exportRun" class="result-note" href="/api/export" download hidden>下载结果 ZIP ↓</a></div>
+        <div id="summary" class="summary" hidden></div>
+        <div id="empty" class="empty">任务启动后，这里将展示实际生成文件与最终总结。<br>执行期间可在下方查看协作过程。</div>
+        <div id="previewSection" hidden><div class="preview-bar"><span id="previewName" class="preview-name"></span><a id="previewDownload" href="#" download>下载原文件 ↓</a></div><iframe id="artifactPreview" title="Generated artifact preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></div>
+      </div>
+      <aside>
+        <div class="artifacts-title"><h3>Generated files</h3><span id="artifactCount" class="count">0</span></div><div id="artifactList"><p class="hint">尚无文件</p></div>
+        <div class="team"><h3>Agent team</h3><div id="agentList"><p class="hint">启动后显示团队成员</p></div></div>
+        <div class="task-list"><h3>Peer review</h3><div id="subtaskList"><p class="hint">尚无子任务</p></div></div>
+      </aside>
+    </div>
+    <details class="activity" id="activity" open><summary>协作记录 / Activity log</summary><div class="event-list" id="eventList"><p class="hint">运行后显示真实事件。</p></div></details>
+  </section>
+  <footer><span>Local presentation console · 5-minute presentation</span><span>最终完成、同伴验收与独立测试是不同的指标。</span></footer>
+</main>
+<script>
+  'use strict';
+  const $ = id => document.getElementById(id);
+  let current = {}, selectedArtifact = '', artifactManuallySelected = false, artifactSignature = '', runSignature = '', agentSignature = '', taskSignature = '', eventSignature = '', pollTimer = null, fetching = false, working = false, inputFiles = [];
+  const labels = {idle:'Ready',running:'Running',waiting_human:'Needs your input',completed:'Completed',delivered:'Completed',failed:'Failed',budget_exhausted:'Turn budget reached',paused:'Paused'};
+  const text = value => typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value,null,2);
+  const node = (tag, cls, value) => { const el=document.createElement(tag); if(cls) el.className=cls; if(value!=null) el.textContent=text(value); return el; };
+  const formatTime = seconds => { const t=Math.max(0,Math.floor(Number(seconds)||0)); return `${Math.floor(t/60).toString().padStart(2,'0')}:${(t%60).toString().padStart(2,'0')}`; };
+  function showError(message) { $('error').textContent=message||''; $('error').hidden=!message; }
+  async function api(path, body) {
+    const options = body===undefined ? {cache:'no-store'} : {method:'POST',headers:{'Content-Type':'application/json','X-Evo-Presentation':'1'},body:JSON.stringify(body)};
+    const response=await fetch(path,options);
+    let data;
+    try { data=await response.json(); } catch (_) { throw new Error(`本地运行器返回了无法读取的响应 (${response.status})。`); }
+    if(!response.ok || data.ok===false) throw new Error(data.error||`请求失败 (${response.status})`);
+    return data;
+  }
+  async function action(path, body) {
+    if(working) return;
+    working=true; showError(''); setControls();
+    try { await api(path,body); await refresh(); } catch(error) { showError(error.message); }
+    finally { working=false; setControls(); }
+  }
+  function setControls() {
+    const busy=!!current.busy||working;
+    const autoResume=current.status==='waiting_human'&&current.settings?.auto_approve===true&&current.pending?.type==='tool_approval'&&['run_python','delete_file','git_commit'].includes(current.pending?.tool?.name);
+    $('startButton').disabled=busy||!$('taskInput').value.trim();
+    $('pauseButton').disabled=!current.busy||working;
+    $('resumeButton').disabled=busy||!current.run_id||(!autoResume&&!['running','paused','budget_exhausted','interrupted'].includes(current.status));
+    $('resumeButton').textContent=autoResume?'自动批准并继续':current.status==='budget_exhausted'?'追加预算并继续':'继续运行';
+    $('extraSteps').hidden=current.status!=='budget_exhausted';
+    $('loadButton').disabled=busy||!$('runSelect').value;
+    $('continueRun').disabled=busy||!current.run_id;
+    $('answerButton').disabled=busy||!$('answerInput').value.trim();
+    $('approveButton').disabled=busy;
+    $('denyButton').disabled=busy;
+    const hasOptions=typeof current.settings?.fast_mode==='boolean'&&typeof current.settings?.auto_approve==='boolean';
+    $('fastMode').disabled=busy||!!current.view_only||!hasOptions;
+    $('autoApprove').disabled=busy||!!current.view_only||!hasOptions;
+    $('optionsHint').textContent=busy?'设置已用于当前运行；暂停后可修改。自动批准仍保留工作区和沙箱限制。':'快速模式减少模型思考和重复步骤；自动批准测试、文件删除与本地提交，保留工作区和沙箱限制。设置会保存在本机。';
+  }
+  function updateOptions(state) {
+    const settings=state.settings||{}, metrics=state.metrics||{}, info=$('executionInfo');
+    if(typeof settings.fast_mode==='boolean') $('fastMode').checked=settings.fast_mode;
+    if(typeof settings.auto_approve==='boolean') $('autoApprove').checked=settings.auto_approve;
+    info.replaceChildren();
+    if(typeof settings.fast_mode==='boolean') info.append(node('span',settings.fast_mode?'enabled':'',settings.fast_mode?'快速模式':'标准模式'));
+    if(typeof settings.auto_approve==='boolean') info.append(node('span',settings.auto_approve?'enabled':'',settings.auto_approve?'自动批准工作区操作':'逐次审批'));
+    if(!info.childElementCount) info.append(node('span','',state.view_only?'运行模式由主机设置':'运行模式待确认'));
+    if(Number.isInteger(metrics.auto_approved_operations)) info.append(node('span','',`已自动批准 ${metrics.auto_approved_operations} 次`));
+    if(typeof metrics.last_model_request_seconds==='number'&&Number.isFinite(metrics.last_model_request_seconds)) info.append(node('span','',`最近模型调用 ${metrics.last_model_request_seconds.toFixed(1)} 秒`));
+  }
+  function artifactUrl(prefix,id) { return `${prefix}/${encodeURIComponent(id)}`; }
+  function chooseArtifact(artifact) {
+    if(!artifact) return;
+    selectedArtifact=artifact.id;
+    $('previewSection').hidden=false;
+    $('empty').hidden=true;
+    $('previewName').textContent=`${artifact.agent_id ? artifact.agent_id+' / ' : ''}${artifact.name}`;
+    $('previewDownload').href=artifactUrl('/api/artifacts',artifact.id);
+    $('previewDownload').download=artifact.name.split('/').pop();
+    const target=artifactUrl('/api/preview',artifact.id)+'/?v='+encodeURIComponent(artifact.version||artifact.size||'0');
+    if($('artifactPreview').getAttribute('src')!==target) $('artifactPreview').src=target;
+    document.querySelectorAll('.artifact').forEach(el=>el.classList.toggle('selected',el.dataset.id===artifact.id));
+  }
+  function updateArtifacts(artifacts) {
+    const signature=JSON.stringify(artifacts);
+    if(signature===artifactSignature) return;
+    artifactSignature=signature;
+    const list=$('artifactList'); list.replaceChildren();
+    $('artifactCount').textContent=artifacts.length;
+    if(!artifacts.length) {
+      list.append(node('p','hint','尚无文件'));
+      selectedArtifact=''; $('previewSection').hidden=true; $('artifactPreview').removeAttribute('src');
+      return;
+    }
+    for(const artifact of artifacts) {
+      const row=node('div','artifact'); row.dataset.id=artifact.id;
+      const button=node('button','',artifact.name); button.type='button'; button.addEventListener('click',()=>{artifactManuallySelected=true;chooseArtifact(artifact);});
+      const meta=node('div','artifact-meta');
+      const size=Number(artifact.size)||0;
+      meta.append(node('span','',`${artifact.agent_id||'output'} · ${size>=1024 ? (size/1024).toFixed(1)+' KB' : size+' B'}`));
+      const download=node('a','','下载'); download.href=artifactUrl('/api/artifacts',artifact.id); download.download=artifact.name.split('/').pop(); meta.append(download);
+      const provenance=node('div','hint',artifact.current_task?(artifact.submitted?'当前任务 · 已提交':'当前任务 · 工作文件'):'延续工作区 · 之前的文件');
+      row.append(button,meta,provenance); list.append(row);
+    }
+    const report=!artifactManuallySelected&&artifacts.find(a=>a.current_task&&/(^|\/)result\.html$/i.test(a.name));
+    const chosen=report||artifacts.find(a=>a.id===selectedArtifact)||artifacts.find(a=>a.current_task&&a.submitted&&/\.(html?|md|txt|json)$/i.test(a.name))||artifacts.find(a=>a.current_task)||artifacts[0];
+    chooseArtifact(chosen);
+  }
+  function updateRuns(runs) {
+    const signature=JSON.stringify(runs.map(r=>[r.id,r.title,r.status]));
+    if(signature===runSignature) return;
+    runSignature=signature;
+    const previous=$('runSelect').value;
+    $('runSelect').replaceChildren(new Option('选择已保存的运行…',''));
+    for(const run of runs) $('runSelect').add(new Option(`${run.title||run.id} · ${labels[run.status]||run.status||''}`,run.id));
+    $('runSelect').value=runs.some(r=>r.id===previous)?previous:current.run_id||'';
+  }
+  function updateAgents(agents) {
+    const signature=JSON.stringify(agents);
+    if(signature===agentSignature) return;
+    agentSignature=signature; const list=$('agentList'); list.replaceChildren();
+    if(!agents.length) list.append(node('p','hint','启动后显示团队成员'));
+    for(const agent of agents) { const row=node('div','agent'); row.title=agent.role||''; row.append(node('span','agent-initial',(agent.id||'?').slice(0,2).toUpperCase()),node('span','',agent.name||agent.id)); list.append(row); }
+  }
+  function updateTasks(tasks) {
+    const signature=JSON.stringify(tasks);
+    if(signature===taskSignature) return;
+    taskSignature=signature; const list=$('subtaskList'); list.replaceChildren();
+    if(!tasks.length) list.append(node('p','hint','尚无子任务'));
+    for(const task of tasks) { const row=node('div','subtask'); row.append(node('span','subtask-status '+(task.status||''),`${task.assignee||task.agent_id||''} · ${task.status||''}`),node('span','',(task.description||task.task||task.title||task.id||'').slice(0,200))); list.append(row); }
+  }
+  function updateEvents(events) {
+    const latest=events.slice(-150), signature=JSON.stringify(latest);
+    if(signature===eventSignature) return;
+    eventSignature=signature; const list=$('eventList'); const nearBottom=list.scrollHeight-list.scrollTop-list.clientHeight<60; list.replaceChildren();
+    if(!latest.length) list.append(node('p','hint','运行后显示真实事件。'));
+    for(const event of latest) {
+      const row=node('div','event'); let timestamp='';
+      try { timestamp=event.time?new Date(event.time).toLocaleTimeString('en-GB',{hour12:false}):''; } catch(_) {}
+      const kind=event.kind||event.type||'event';
+      let content=event.content||event.summary||event.question||event.error||event.reason||'';
+      if(!content&&event.action) content=text(event.action);
+      if(!content&&event.tool) content=text(event.tool);
+      row.append(node('span','event-time',timestamp),node('span','event-who',event.agent_id||event.sender||'system'),node('div','event-body',`${kind}${content?' · '+text(content).slice(0,1800):''}`)); list.append(row);
+    }
+    if(nearBottom) list.scrollTop=list.scrollHeight;
+  }
+  function render(state) {
+    const runChanged=current.run_id!==state.run_id||current.task_id!==state.task_id;
+    const pendingChanged=current.pending?.id!==state.pending?.id;
+    if(runChanged) { selectedArtifact=''; artifactManuallySelected=false; artifactSignature=''; $('artifactPreview').removeAttribute('src'); $('answerInput').value=''; }
+    if(pendingChanged) $('answerInput').value='';
+    current=state;
+    document.body.classList.toggle('viewer',!!state.view_only);
+    updateOptions(state);
+    $('model').textContent=[state.settings?.provider,state.settings?.model].filter(Boolean).join(' / ');
+    const rehearsal=state.mode==='rehearsal'; $('rehearsal').hidden=!rehearsal; $('rehearsalNotice').hidden=!rehearsal;
+    $('runTitle').textContent=state.title||(state.run_id?'Agent session':'准备接收任务');
+    $('runId').textContent=state.run_id||'运行记录和实际产物会保存在本机';
+    const status=state.status||'idle'; $('statusText').textContent=state.pause_requested&&state.busy?'Pausing after current action':labels[status]||status; $('statusLight').className='status-light '+status;
+    $('exportRun').hidden=!state.run_id||state.view_only;
+    $('elapsed').textContent=formatTime(state.elapsed_seconds??state.metrics?.elapsed_seconds);
+    $('turns').textContent=state.metrics?.agent_turns??'—';
+    const tasks=Array.isArray(state.tasks)?state.tasks:[]; const active=tasks.filter(t=>t.status!=='superseded');
+    $('accepted').textContent=tasks.length?`${active.filter(t=>t.status==='accepted').length} / ${active.length}`:'—';
+    const final=text(state.final_output); $('summary').hidden=!final; $('summary').textContent=final;
+    if(state.delivery) $('accepted').textContent='accepted all';
+    $('demoLink').hidden=!state.delivery?.demo_url;
+    if(state.delivery?.demo_url) $('demoLink').href=state.delivery.demo_url;
+    $('resultNote').textContent=state.view_only?'只读共享 · 由主机操作任务':status==='completed'?'Final output · 请检查实际产物':state.busy?'Live output · 正在生成':status==='waiting_human'?'Waiting for input · 运行已保存':state.run_id?'Saved run · 实际运行记录':'等待真实输出';
+    const artifacts=Array.isArray(state.artifacts)?state.artifacts:[];
+    $('empty').hidden=!!final||!!artifacts.length;
+    updateArtifacts(artifacts); updateRuns(state.runs||[]); updateAgents(state.agents||[]); updateTasks(tasks); updateEvents(state.events||[]);
+    const pending=state.pending; $('pending').hidden=!pending;
+    if(pending) {
+      const approval=pending.type==='tool_approval';
+      $('pendingTitle').textContent=approval?'批准具体操作 / Operation approval':pending.provider_retry?'服务暂停 / Provider paused':'需要澄清 / Clarification';
+      $('pendingQuestion').textContent=pending.question||pending.reason||(approval?'检查本次操作及文件内容后，批准或拒绝。':'');
+      $('pendingOperation').hidden=!approval;
+      $('pendingOperation').textContent=approval?JSON.stringify({agent:pending.agent_id,operation:pending.tool||pending.operation,request_id:pending.id},null,2):'';
+      $('pendingPreview').hidden=!pending.preview; $('pendingPreviewText').textContent=text(pending.preview)+(pending.preview_truncated?'\n\n[预览已截断；完整文件请通过产物列表下载查看。]':'');
+      if(pendingChanged&&pending.preview) $('pendingPreview').open=true;
+      $('answerButton').hidden=approval; $('approveButton').hidden=!approval; $('denyButton').hidden=!approval;
+      $('pendingHint').textContent=approval?(state.settings?.auto_approve?'此请求仍需手动处理，请检查所示操作。':'每次审批只对应这里展示的操作；开启自动批准后，工作区内的后续操作可连续执行。'):'需求澄清、服务故障及预算限制仍需处理；自动批准不会代替你回答。';
+      if(pending.provider_retry) $('answerButton').textContent='服务恢复后继续'; else $('answerButton').textContent='发送回答并继续';
+    }
+    const preflight=state.preflight||{};
+    for(const [key,id,label] of [['api_key_configured','api','API 已配置'],['sandbox_available','sandbox','沙箱可用']]) {
+      const value=preflight[key]; $(id+'Dot').className='ready-dot '+(value?'ok':value===false?'bad':'');
+      $(id+'Ready').textContent=value?label:value===false?(id==='api'?'缺少 API 配置':'沙箱不可用'):(id==='api'?'API 配置待检查':'沙箱待检查');
+    }
+    if(state.error) showError(text(state.error));
+    setControls();
+  }
+  async function refresh() {
+    if(fetching) return;
+    fetching=true;
+    try { render(await api('/api/state')); $('connection').hidden=true; }
+    catch(error) { $('connection').textContent=`连接中断：${error.message} 请检查启动终端是否仍在运行。`; $('connection').hidden=false; }
+    finally { fetching=false; clearTimeout(pollTimer); pollTimer=setTimeout(refresh,current.busy?1000:3000); }
+  }
+  $('taskInput').addEventListener('input',setControls); $('answerInput').addEventListener('input',setControls); $('runSelect').addEventListener('change',setControls);
+  for(const id of ['fastMode','autoApprove']) $(id).addEventListener('change',async()=>{
+    await action('/api/options',{fast_mode:$('fastMode').checked,auto_approve:$('autoApprove').checked});
+    updateOptions(current);
+  });
+  $('scenario').addEventListener('change',()=>{ if($('scenario').value==='custom') $('rolesDetails').open=true; });
+  for(const [fileId,inputId] of [['taskFile','taskInput'],['rolesFile','rolesInput']]) $(fileId).addEventListener('change',async event=>{
+    const file=event.target.files[0]; if(!file) return;
+    if(file.size>2*1024*1024) { showError('文件超过 2 MB。请仅导入任务文本与必要输入数据。'); return; }
+    try { $(inputId).value=await file.text(); if(inputId==='rolesInput') { $('rolesDetails').open=true; $('scenario').value='custom'; } setControls(); } catch(error) { showError(error.message); }
+    event.target.value='';
+  });
+  function showInputFiles() {
+    const list=$('inputFiles'); list.replaceChildren();
+    for(const file of inputFiles) { const item=node('span','input-file',file.name); const remove=node('button','','×'); remove.type='button'; remove.setAttribute('aria-label','移除 '+file.name); remove.addEventListener('click',()=>{ inputFiles=inputFiles.filter(f=>f!==file); showInputFiles(); }); item.append(remove); list.append(item); }
+  }
+  $('dataFiles').addEventListener('change',async event=>{
+    try {
+      const selected=Array.from(event.target.files||[]);
+      if(inputFiles.length+selected.length>30) throw new Error('最多导入 30 个文本数据文件。');
+      const added=[];
+      for(const file of selected) {
+        if(file.size>512*1024) throw new Error(file.name+' 超过 512 KiB。');
+        if(!/^[\p{L}\p{N}_ .-]{1,100}$/u.test(file.name)||file.name.startsWith('.')) throw new Error(file.name+' 的名称不受支持，请改成常规文件名。');
+        if([...inputFiles,...added].some(f=>f.name.toLowerCase()===file.name.toLowerCase())) throw new Error('文件名重复：'+file.name);
+        const content=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+        if(content.includes('\0')) throw new Error(file.name+' 不是可用的文本文件。');
+        added.push({name:file.name,content});
+      }
+      if([...inputFiles,...added].reduce((sum,file)=>sum+new TextEncoder().encode(file.content).length,0)>3*1024*1024) throw new Error('输入数据合计不得超过 3 MiB。');
+      inputFiles.push(...added); showInputFiles(); showError('');
+    } catch(error) { showError(error.message||'数据文件须为 UTF-8 文本。'); }
+    event.target.value='';
+  });
+  $('startButton').addEventListener('click',()=>{
+    const task=$('taskInput').value.trim(); if(!task) return;
+    const scenario=$('scenario').value, agents=$('rolesInput').value.trim();
+    if(scenario==='custom'&&!agents) { showError('请选择现有团队，或填写老师提供的角色说明。'); $('rolesDetails').open=true; $('rolesInput').focus(); return; }
+    const payload={task,scenario}; if(agents) payload.agents_text=agents; if(inputFiles.length) payload.inputs=inputFiles;
+    if($('continueRun').checked&&current.run_id) payload.run_id=current.run_id;
+    action('/api/start',payload);
+  });
+  $('resumeButton').addEventListener('click',()=>action('/api/resume',current.status==='budget_exhausted'?{steps:Number($('extraSteps').value)}:{}));
+  $('pauseButton').addEventListener('click',()=>action('/api/pause',{}));
+  const reply=approved=>{ const payload={text:$('answerInput').value.trim(),pending_id:current.pending?.id}; if(approved!==undefined) payload.approved=approved; action('/api/respond',payload); };
+  $('answerButton').addEventListener('click',()=>reply()); $('approveButton').addEventListener('click',()=>reply(true)); $('denyButton').addEventListener('click',()=>reply(false));
+  $('loadButton').addEventListener('click',async()=>{ if(!$('runSelect').value) return; try { showError(''); render(await api('/api/runs/'+encodeURIComponent($('runSelect').value))); } catch(error) { showError(error.message); } });
+  function present(enabled) { document.body.classList.toggle('present',enabled); $('presentationButton').textContent=enabled?'退出展示 · Esc':'展示模式 ↗'; }
+  $('presentationButton').addEventListener('click',()=>present(!document.body.classList.contains('present')));
+  document.addEventListener('keydown',event=>{ if(event.key==='Escape') present(false); });
+  setControls(); refresh();
+</script>
+</body>
+</html>
