@@ -4,7 +4,30 @@
 
 ## 快速开始
 
-本机已经创建项目专用 `.venv` 并配置本地 `.env`。从项目目录运行：
+课堂展示可直接双击根目录的 `课堂测试.command`，或运行 `./present.sh`。浏览器中导入课堂任务、查看进度、处理审批并展示实际结果。无模型费用的界面演练用 `./present.sh --rehearsal --port 8766`。详见[课堂启动说明](docs/classroom-launch.zh.md)。
+
+组员首次运行（macOS / Linux，Python 3.11+）：
+
+```bash
+git clone https://github.com/GinnySHI/nlp_evolutionary-agents.git
+cd nlp_evolutionary-agents
+chmod +x present.sh *.command
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+cp .env.example .env
+```
+
+编辑 `.env`，在 `DEEPSEEK_API_KEY=` 后填入自己的密钥，保存后运行：
+
+```bash
+./present.sh
+```
+
+浏览器打开 `http://127.0.0.1:8765`。密钥只放本机 `.env`，不要提交 Git。若只想先看界面，无需密钥即可运行 `./present.sh --rehearsal --port 8766`，这是明确标记的预设演练。
+
+已有本地仓库且没有未提交改动时，执行 `git pull --ff-only` 更新，再执行 `chmod +x present.sh *.command` 和安装命令即可。GitHub 网页上传不保留脚本执行权限，因此首次拉取后需要这一步；也可用 `bash present.sh` 启动。Windows 使用 WSL2 的 Ubuntu 环境，运行上述 Linux 命令；原生 Windows 暂不支持会话文件锁和现有沙箱。
+
+命令行操作也保留。从已完成安装与配置的项目目录运行：
 
 ```bash
 ./run.sh doctor
@@ -23,13 +46,9 @@
 
 私聊是独立的咨询通道，不自动执行工具，也不自动广播给群组。希望团队执行某项工作时，请在群聊中发布任务。
 
-在其他机器安装：
+如需验证已配置的真实 API（会产生少量调用费用）：
 
 ```bash
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev]'
-cp .env.example .env
-# 在 .env 中填写自己的 HKGAI_API_KEY
 ./run.sh doctor --live
 ```
 

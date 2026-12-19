@@ -19,6 +19,9 @@ evo = "evoagents.cli:main"
 [tool.setuptools.packages.find]
 include = ["evoagents*"]
 
+[tool.setuptools.package-data]
+evoagents = ["presentation_ui.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
